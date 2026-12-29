@@ -1,0 +1,85 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String           @id @default(cuid())
+  phone           String           @unique // Normalized E.164 digits without '+'
+  displayName     String?
+  phoneVerifiedAt DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  sessions        Session[]
+  ownedBusinesses Business[]
+  assignments     RoleAssignment[]
+}
+
+model Session {
+  id                 String   @id @default(cuid())
+  tokenHash          String   @unique
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeAssignmentId String?
+  createdAt          DateTime @default(now())
+  expiresAt          DateTime
+
+  @@index([userId])
+}
+
+model Business {
+  id          String           @id @default(cuid())
+  ownerId     String
+  owner       User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  category    String           // App slug: eazidne | eazitailor | eazibook | etc.
+  phone       String?
+  logoDataUrl String?
+  createdAt   DateTime         @default(now())
+  assignments RoleAssignment[]
+
+  @@index([ownerId])
+}
+
+model RoleAssignment {
+  id              String   @id @default(cuid())
+  businessId      String
+  business        Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  phone           String   // Normalized E.164 digits without '+'
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  role            String   // OWNER | MANAGER | STAFF
+  postLabel       String   // e.g. Owner, Store Manager, Cashier, Tailor, Technician
+  permissionsJson String   @default("{}")
+  createdAt       DateTime @default(now())
+
+  @@unique([businessId, phone])
+  @@index([phone])
+  @@index([userId])
+}
+
+model VerificationChallenge {
+  id             String    @id // 32 hex chars
+  sessionBinding String    // Originating anonymous HttpOnly session token hash
+  phone          String    // Normalized E.164 digits without '+'
+  codeHash       String    @unique // SHA-256 of 128-bit single-use random hex challenge
+  pollHash       String    // SHA-256 of separate 256-bit status bearer token
+  ipHash         String    // Hashed client IP for privacy-minimized rate limiting
+  createdAt      Int       // Unix epoch seconds
+  expiresAt      Int       // Unix epoch seconds (+600)
+  verifiedAt     Int?
+  consumedAt     Int?
+
+  @@index([phone, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([sessionBinding, createdAt])
+}
+
+model WebhookEvent {
+  id         String @id // Meta message ID (wamid...) for atomic deduplication
+  receivedAt Int
+}
